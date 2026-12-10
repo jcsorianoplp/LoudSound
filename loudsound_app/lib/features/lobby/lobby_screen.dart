@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:loudsound_app/core/storage/profile_storage.dart';
 import 'package:loudsound_app/features/party/party_screen.dart';
 
@@ -87,7 +87,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
           relayUrl: relay,
           roomCode: room,
           passcode: _passcodeCtrl.text.trim(),
-          displayName: name.isEmpty ? (asMobileHost ? 'Host' : 'Listener') : name,
+          displayName:
+              name.isEmpty ? (asMobileHost ? 'Host' : 'Listener') : name,
           isMobileHost: asMobileHost,
           spotifyClientId: clientId,
         ),
@@ -96,7 +97,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   void _showSnack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -192,7 +194,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                     : Icons.settings_outlined,
                                 size: 18,
                               ),
-                              label: const Text('Server & Mobile Host Settings'),
+                              label:
+                                  const Text('Server & Mobile Host Settings'),
                             ),
                             if (_showAdvanced) ...[
                               const SizedBox(height: 8),
@@ -257,4 +260,3 @@ class _LobbyScreenState extends State<LobbyScreen> {
     );
   }
 }
-

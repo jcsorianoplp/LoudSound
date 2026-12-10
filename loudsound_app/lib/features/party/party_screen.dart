@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:loudsound_app/core/protocol/models.dart';
 import 'package:loudsound_app/features/party/party_controller.dart';
 
@@ -109,7 +109,8 @@ class _PartyScreenState extends State<PartyScreen> {
                     tooltip: _controller.isMuted ? 'Unmute' : 'Mute',
                     icon: Icon(
                       _controller.isMuted ? Icons.volume_off : Icons.headphones,
-                      color: _controller.audioLive ? cs.primary : Colors.white70,
+                      color:
+                          _controller.audioLive ? cs.primary : Colors.white70,
                     ),
                     onPressed: _controller.toggleMute,
                   ),
@@ -127,8 +128,8 @@ class _PartyScreenState extends State<PartyScreen> {
                   Container(
                     width: double.infinity,
                     color: cs.error.withValues(alpha: 0.18),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
                     child: Text(
                       _startupError ?? _controller.statusError ?? '',
                       style: TextStyle(color: cs.error, fontSize: 13),
@@ -283,7 +284,8 @@ class _PartyScreenState extends State<PartyScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          track?.artists ?? 'Search Spotify below to start the party',
+                          track?.artists ??
+                              'Search Spotify below to start the party',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -300,7 +302,8 @@ class _PartyScreenState extends State<PartyScreen> {
               SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: 3,
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 6),
                 ),
                 child: Slider(
                   value: progressMs.toDouble(),
@@ -319,11 +322,13 @@ class _PartyScreenState extends State<PartyScreen> {
                   children: [
                     Text(
                       _formatMs(progressMs),
-                      style: const TextStyle(fontSize: 11, color: Colors.white60),
+                      style:
+                          const TextStyle(fontSize: 11, color: Colors.white60),
                     ),
                     Text(
                       _formatMs(playback.durationMs),
-                      style: const TextStyle(fontSize: 11, color: Colors.white60),
+                      style:
+                          const TextStyle(fontSize: 11, color: Colors.white60),
                     ),
                   ],
                 ),
@@ -334,7 +339,8 @@ class _PartyScreenState extends State<PartyScreen> {
                   IconButton(
                     iconSize: 30,
                     icon: const Icon(Icons.skip_previous_rounded),
-                    onPressed: () => _controller.sendPlaybackControl('previous'),
+                    onPressed: () =>
+                        _controller.sendPlaybackControl('previous'),
                   ),
                   const SizedBox(width: 12),
                   FilledButton(
@@ -476,7 +482,8 @@ class _PartyScreenState extends State<PartyScreen> {
             onSubmitted: _controller.search,
           ),
         ),
-        if (_controller.isSearching) const LinearProgressIndicator(minHeight: 2),
+        if (_controller.isSearching)
+          const LinearProgressIndicator(minHeight: 2),
         if (_controller.searchError != null)
           Padding(
             padding: const EdgeInsets.all(12),

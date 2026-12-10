@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 ThemeData buildLoudSoundTheme() {
   const accent = Color(0xFF1ED760);

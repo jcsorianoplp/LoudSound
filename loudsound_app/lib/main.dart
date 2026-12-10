@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:loudsound_app/core/theme/loudsound_theme.dart';
 import 'package:loudsound_app/features/lobby/lobby_screen.dart';
 
@@ -20,4 +20,3 @@ class LoudSoundApp extends StatelessWidget {
     );
   }
 }
-
