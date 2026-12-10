@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   relay-test-and-deploy:
     name: Cloud Relay (Test & Optional Deploy)
@@ -31,11 +34,16 @@ jobs:
         run: npm test
 
       - name: Deploy to Cloudflare Workers (when secrets are configured)
-        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != ''
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            npx wrangler deploy
+          else
+            echo "Skipping Cloudflare deploy (secrets not configured yet)."
+          fi
 
   host-test-and-build-windows:
     name: Windows PC Host (Test & Build EXE)
@@ -71,6 +79,15 @@ jobs:
           path: |
             loudsound_host/dist/LoudSoundHost-Windows.exe
             loudsound_host/dist/.env.example
+
+      - name: Publish Windows EXE to GitHub Releases (latest)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest 2>$null; if ($LASTEXITCODE -ne 0) { gh release create latest --title "LoudSound Latest Build" --notes "Automated cloud build of LoudSound Android APK and Windows Host." }
+          gh release upload latest dist/LoudSoundHost-Windows.exe dist/.env.example --clobber
 
   app-test-and-build-android:
     name: Flutter Android App (Analyze, Test & Build APK)
@@ -115,8 +132,20 @@ jobs:
             --dart-define=LOUDSOUND_RELAY_URL="$LOUDSOUND_RELAY_URL" \
             --dart-define=SPOTIFY_CLIENT_ID="$SPOTIFY_CLIENT_ID"
 
+      - name: Copy APK to friendly filename
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/LoudSound-Android.apk
+
       - name: Upload LoudSound-Android-APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LoudSound-Android-APK
-          path: loudsound_app/build/app/outputs/flutter-apk/app-release.apk
+          path: loudsound_app/build/app/outputs/flutter-apk/LoudSound-Android.apk
+
+      - name: Publish direct APK download on GitHub Releases (latest)
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "LoudSound Latest Build" --notes "Automated cloud build of LoudSound Android APK and Windows Host."
+          gh release upload latest build/app/outputs/flutter-apk/LoudSound-Android.apk --clobber
