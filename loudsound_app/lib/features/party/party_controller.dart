@@ -95,7 +95,8 @@ class PartyController extends ChangeNotifier {
     final p = _room.playback;
     if (!p.isPlaying || p.updatedAtMs == 0) return p.progressMs;
     final elapsed = DateTime.now().millisecondsSinceEpoch - p.updatedAtMs;
-    return (p.progressMs + elapsed).clamp(0, p.durationMs > 0 ? p.durationMs : p.progressMs + elapsed);
+    return (p.progressMs + elapsed)
+        .clamp(0, p.durationMs > 0 ? p.durationMs : p.progressMs + elapsed);
   }
 
   Future<void> start() async {
@@ -178,7 +179,9 @@ class PartyController extends ChangeNotifier {
         notifyListeners();
       // Listener-side WebRTC
       case 'webrtc.offer':
-        if (!isMobileHost && msg['sdp'] is String && msg['fromPeerId'] is String) {
+        if (!isMobileHost &&
+            msg['sdp'] is String &&
+            msg['fromPeerId'] is String) {
           _listenerAudio.handleOffer(
             fromPeerId: msg['fromPeerId'] as String,
             sdp: msg['sdp'] as String,
@@ -191,7 +194,9 @@ class PartyController extends ChangeNotifier {
           _mobileBroadcaster.handleOfferRequest(msg['fromPeerId'] as String);
         }
       case 'webrtc.answer':
-        if (isMobileHost && msg['fromPeerId'] is String && msg['sdp'] is String) {
+        if (isMobileHost &&
+            msg['fromPeerId'] is String &&
+            msg['sdp'] is String) {
           _mobileBroadcaster.handleAnswer(
             fromPeerId: msg['fromPeerId'] as String,
             sdp: msg['sdp'] as String,
@@ -291,12 +296,10 @@ class PartyController extends ChangeNotifier {
   }
 
   void reorderQueue(int oldIndex, int newIndex) {
-    var adjustedNew = newIndex;
-    if (adjustedNew > oldIndex) adjustedNew -= 1;
     _relay.send({
       'type': 'queue.reorder',
       'oldIndex': oldIndex,
-      'newIndex': adjustedNew,
+      'newIndex': newIndex,
     });
   }
 
@@ -349,7 +352,8 @@ class PartyController extends ChangeNotifier {
     }
   }
 
-  Future<void> _handleMobileHostPlaybackCommand(Map<String, dynamic> msg) async {
+  Future<void> _handleMobileHostPlaybackCommand(
+      Map<String, dynamic> msg) async {
     final spotify = _spotifyMobile;
     if (spotify == null) return;
     final action = msg['action'] as String? ?? '';

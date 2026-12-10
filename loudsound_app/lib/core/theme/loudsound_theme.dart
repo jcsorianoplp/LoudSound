@@ -18,7 +18,7 @@ ThemeData buildLoudSoundTheme() {
       surfaceContainerHighest: surfaceHigh,
       error: Color(0xFFFF5C77),
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       color: surface,
       elevation: 0,
       shape: RoundedRectangleBorder(

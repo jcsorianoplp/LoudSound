@@ -399,7 +399,7 @@ class _PartyScreenState extends State<PartyScreen> {
     return ReorderableListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: queue.length,
-      onReorder: _controller.reorderQueue,
+      onReorderItem: _controller.reorderQueue,
       itemBuilder: (context, index) {
         final item = queue[index];
         return Dismissible(
