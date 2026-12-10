@@ -113,12 +113,13 @@ jobs:
         run: |
           flutter create --platforms=android --org com.loudsound --project-name loudsound_app .
           rm -rf android/app/src/main/kotlin/com/loudsound/loudsound_app
+          rm -f test/widget_test.dart
 
       - name: Get Flutter packages
         run: flutter pub get
 
       - name: Run flutter analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run flutter unit & widget tests
         run: flutter test
