@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loudsound-host"
+version = "1.0.0"
+description = "Headless Windows PC Host for LoudSound private Spotify radio"
+requires-python = ">=3.11"
+dependencies = [
+    "aiortc>=1.9.0",
+    "av>=12.0.0",
+    "httpx>=0.27.0",
+    "numpy>=1.26.0",
+    "pydantic-settings>=2.5.0",
+    "python-dotenv>=1.0.1",
+    "websockets>=13.0",
+    "PyAudioWPatch>=0.2.12.6; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pyinstaller>=6.10.0",
+]
+
+[project.scripts]
+loudsound-host = "loudsound_host.main:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+

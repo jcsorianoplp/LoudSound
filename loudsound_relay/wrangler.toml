@@ -1,0 +1,19 @@
+name = "loudsound-relay"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[durable_objects]
+bindings = [
+  { name = "PARTY_ROOM", class_name = "PartyRoom" }
+]
+
+# SQLite-backed Durable Objects are supported on the Cloudflare Workers Free Plan
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PartyRoom"]
+
+[vars]
+# Optional: set TURN_URLS (comma-separated), TURN_USERNAME, and TURN_CREDENTIAL via
+# `wrangler secret put` or Cloudflare Dashboard to override the default free ICE servers.
+ENABLE_DEFAULT_OPEN_RELAY = "true"
+

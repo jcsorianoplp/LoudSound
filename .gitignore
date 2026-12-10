@@ -1,0 +1,40 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets & local runtime state
+.env
+.tokens.json
+*.local
+
+# Node / Cloudflare Worker
+loudsound_relay/node_modules/
+loudsound_relay/.wrangler/
+loudsound_relay/dist/
+
+# Python / PC Host
+loudsound_host/.venv/
+loudsound_host/__pycache__/
+loudsound_host/**/__pycache__/
+loudsound_host/*.pyc
+loudsound_host/build/
+loudsound_host/dist/
+loudsound_host/.pytest_cache/
+loudsound_host/.tokens.json
+
+# Flutter / Android
+loudsound_app/.dart_tool/
+loudsound_app/.flutter-plugins
+loudsound_app/.flutter-plugins-dependencies
+loudsound_app/.packages
+loudsound_app/build/
+loudsound_app/android/.gradle/
+loudsound_app/android/local.properties
+loudsound_app/android/app/debug/
+loudsound_app/android/app/profile/
+loudsound_app/android/app/release/
+*.jks
+*.keystore
+

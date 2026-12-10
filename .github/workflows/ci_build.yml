@@ -1,0 +1,122 @@
+name: LoudSound CI & Cloud Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  relay-test-and-deploy:
+    name: Cloud Relay (Test & Optional Deploy)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loudsound_relay
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest unit tests
+        run: npm test
+
+      - name: Deploy to Cloudflare Workers (when secrets are configured)
+        if: github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+  host-test-and-build-windows:
+    name: Windows PC Host (Test & Build EXE)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: loudsound_host
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run pytest unit tests
+        run: pytest -v
+
+      - name: Build standalone LoudSoundHost-Windows.exe
+        run: pyinstaller --clean --noconfirm loudsound_host.spec
+
+      - name: Package .env.example alongside EXE
+        run: Copy-Item .env.example dist\.env.example
+
+      - name: Upload LoudSoundHost-Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LoudSoundHost-Windows
+          path: |
+            loudsound_host/dist/LoudSoundHost-Windows.exe
+            loudsound_host/dist/.env.example
+
+  app-test-and-build-android:
+    name: Flutter Android App (Analyze, Test & Build APK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: loudsound_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.4"
+          channel: "stable"
+          cache: true
+
+      - name: Generate missing Android Gradle wrapper & resources (preserves custom Kotlin & Manifest)
+        run: |
+          flutter create --platforms=android --org com.loudsound --project-name loudsound_app .
+          rm -rf android/app/src/main/kotlin/com/loudsound/loudsound_app
+
+      - name: Get Flutter packages
+        run: flutter pub get
+
+      - name: Run flutter analyze
+        run: flutter analyze
+
+      - name: Run flutter unit & widget tests
+        run: flutter test
+
+      - name: Build release APK (sideload-ready)
+        env:
+          LOUDSOUND_RELAY_URL: ${{ secrets.LOUDSOUND_RELAY_URL }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+        run: |
+          flutter build apk --release \
+            --dart-define=LOUDSOUND_RELAY_URL="$LOUDSOUND_RELAY_URL" \
+            --dart-define=SPOTIFY_CLIENT_ID="$SPOTIFY_CLIENT_ID"
+
+      - name: Upload LoudSound-Android-APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LoudSound-Android-APK
+          path: loudsound_app/build/app/outputs/flutter-apk/app-release.apk
