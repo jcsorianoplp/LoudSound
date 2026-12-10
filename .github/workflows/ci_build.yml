@@ -3,6 +3,7 @@ name: LoudSound CI & Cloud Build
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -80,14 +81,26 @@ jobs:
             loudsound_host/dist/LoudSoundHost-Windows.exe
             loudsound_host/dist/.env.example
 
-      - name: Publish Windows EXE to GitHub Releases (latest)
+      - name: Publish Windows EXE to GitHub Releases
         if: github.event_name != 'pull_request'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view latest 2>$null; if ($LASTEXITCODE -ne 0) { gh release create latest --title "LoudSound Latest Build" --notes "Automated cloud build of LoudSound Android APK and Windows Host." }
-          gh release upload latest dist/LoudSoundHost-Windows.exe dist/.env.example --clobber
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $releaseTag = $env:GITHUB_REF_NAME
+            $releaseTitle = "LoudSound $releaseTag"
+            $releaseNotes = "Automated release build of LoudSound Android APK and Windows Host ($releaseTag)."
+          } else {
+            $releaseTag = "latest"
+            $releaseTitle = "LoudSound Latest Build"
+            $releaseNotes = "Automated cloud build of LoudSound Android APK and Windows Host."
+          }
+          gh release view $releaseTag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $releaseTag --title $releaseTitle --notes $releaseNotes 2>$null
+          }
+          gh release upload $releaseTag dist/LoudSoundHost-Windows.exe dist/.env.example --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   app-test-and-build-android:
     name: Flutter Android App (Analyze, Test & Build APK)
@@ -101,11 +114,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.27.4"
+          flutter-version: "3.50.2"
           channel: "stable"
           cache: true
 
@@ -142,11 +155,19 @@ jobs:
           name: LoudSound-Android-APK
           path: loudsound_app/build/app/outputs/flutter-apk/LoudSound-Android.apk
 
-      - name: Publish direct APK download on GitHub Releases (latest)
+      - name: Publish direct APK download on GitHub Releases
         if: github.event_name != 'pull_request'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "LoudSound Latest Build" --notes "Automated cloud build of LoudSound Android APK and Windows Host."
-          gh release upload latest build/app/outputs/flutter-apk/LoudSound-Android.apk --clobber
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            RELEASE_TITLE="LoudSound $GITHUB_REF_NAME"
+            RELEASE_NOTES="Automated release build of LoudSound Android APK and Windows Host ($GITHUB_REF_NAME)."
+          else
+            RELEASE_TAG="latest"
+            RELEASE_TITLE="LoudSound Latest Build"
+            RELEASE_NOTES="Automated cloud build of LoudSound Android APK and Windows Host."
+          fi
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes "$RELEASE_NOTES" || true
+          gh release upload "$RELEASE_TAG" build/app/outputs/flutter-apk/LoudSound-Android.apk --clobber
