@@ -19,13 +19,19 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
-// Disable AAR metadata check and lint AAR tasks after all projects are evaluated:
-// AGP flags plugin dependency compileSdk requirements; validation only
-gradle.projectsEvaluated {
-    gradle.rootProject.allprojects.forEach { p ->
-        listOf("checkReleaseAarMetadata", "checkDebugAarMetadata", "checkAarMetadata", "bundleReleaseLocalLintAar", "bundleDebugLocalLintAar").forEach { name ->
-            p.tasks.findByName(name)?.let { it.enabled = false }
-        }
+// flutter_webrtc 0.12.x hardcodes compileSdkVersion 31 while Flutter 3.50.2 pulls in
+// AndroidX dependencies requiring compileSdk >= 34. Raise compileSdk via AGP's finalizeDsl
+// instead of disabling check*AarMetadata (which breaks bundle*LocalLintAar input checks
+// and in turn breaks release lint's ExtractAarTransform).
+subprojects {
+    pluginManager.withPlugin("com.android.library") {
+        extensions
+            .getByType(com.android.build.api.variant.LibraryAndroidComponentsExtension::class.java)
+            .finalizeDsl { ext ->
+                if ((ext.compileSdk ?: 0) < 34) {
+                    ext.compileSdk = 34
+                }
+            }
     }
 }
 
