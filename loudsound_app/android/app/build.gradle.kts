@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.loudsound.app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -17,7 +17,7 @@ android {
         applicationId = "com.loudsound.app"
         // Android 10 (API 29) required for AudioPlaybackCapture & modern WebRTC stereo audio
         minSdk = 29
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
