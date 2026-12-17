@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:loudsound_app/core/config/app_config.dart';
 import 'package:loudsound_app/core/storage/profile_storage.dart';
 import 'package:loudsound_app/features/party/party_screen.dart';
+import 'package:loudsound_app/services/update_checker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LobbyScreen extends StatefulWidget {
   const LobbyScreen({super.key});
@@ -101,6 +104,14 @@ class _LobbyScreenState extends State<LobbyScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _openSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => const _SettingsSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -127,25 +138,32 @@ class _LobbyScreenState extends State<LobbyScreen> {
                               color: cs.primary, size: 32),
                         ),
                         const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'LoudSound',
-                              style: TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'LoudSound',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5,
+                                ),
                               ),
-                            ),
-                            Text(
-                              'Private synced Spotify radio',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.white.withValues(alpha: 0.65),
+                              Text(
+                                'Private synced Spotify radio',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.settings_rounded),
+                          tooltip: 'Settings & Updates',
+                          onPressed: _openSettingsSheet,
                         ),
                       ],
                     ),
@@ -256,6 +274,149 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+class _SettingsSheet extends StatefulWidget {
+  const _SettingsSheet();
+
+  @override
+  State<_SettingsSheet> createState() => _SettingsSheetState();
+}
+
+class _SettingsSheetState extends State<_SettingsSheet> {
+  final _checker = UpdateCheckerService();
+  bool _checking = true;
+  UpdateCheckResult? _result;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _runCheck();
+  }
+
+  Future<void> _runCheck() async {
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+    try {
+      final res = await _checker.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _result = res;
+        _checking = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _checking = false;
+      });
+    }
+  }
+
+  Future<void> _downloadUpdate(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open download link.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final res = _result;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Settings & Updates',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Current version: v${AppBuildConfig.appVersion}',
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.white.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (_checking)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 14),
+                  Text('Checking GitHub for updates...'),
+                ],
+              ),
+            )
+          else if (_error != null) ...[
+            Text(
+              _error!,
+              style: TextStyle(color: cs.error, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _runCheck,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ] else if (res != null && res.hasUpdate) ...[
+            Row(
+              children: [
+                Icon(Icons.system_update_rounded, color: cs.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Update available: v${res.latestVersion}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => _downloadUpdate(res.downloadUrl),
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('Download Update (APK)'),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Icon(Icons.check_circle_outline_rounded, color: cs.primary),
+                const SizedBox(width: 10),
+                const Text("You're on the latest version"),
+              ],
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _runCheck,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Check Again'),
+            ),
+          ],
+        ],
       ),
     );
   }

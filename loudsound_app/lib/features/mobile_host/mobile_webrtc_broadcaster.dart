@@ -73,11 +73,16 @@ class MobileWebRtcBroadcaster {
       },
     });
 
-    // Discard video tracks immediately so we consume zero video bandwidth on mobile data
-    for (final vTrack in stream.getVideoTracks()) {
+    // Discard video tracks immediately so we consume zero video bandwidth on mobile data.
+    // Remove before stopping so flutter_webrtc's native track map still has the track ID.
+    for (final vTrack in List<MediaStreamTrack>.from(stream.getVideoTracks())) {
       vTrack.enabled = false;
-      await vTrack.stop();
-      await stream.removeTrack(vTrack);
+      try {
+        await stream.removeTrack(vTrack);
+      } catch (_) {}
+      try {
+        await vTrack.stop();
+      } catch (_) {}
     }
 
     final audioTracks = stream.getAudioTracks();

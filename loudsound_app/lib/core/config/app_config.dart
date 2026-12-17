@@ -13,5 +13,9 @@ class AppBuildConfig {
 
   static const String spotifyMobileRedirectUri = 'loudsound://auth/callback';
   static const String spotifyMobileCallbackScheme = 'loudsound';
+
+  static const String appVersion = '1.0.2';
+  static const String githubRepo = 'jcsorianoplp/LoudSound';
+  static const String apkAssetName = 'LoudSound-Android.apk';
 }
 

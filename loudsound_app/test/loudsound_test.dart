@@ -4,6 +4,8 @@ import 'package:loudsound_app/core/protocol/sdp_utils.dart';
 import 'package:loudsound_app/features/mobile_host/spotify_mobile_client.dart';
 import 'package:loudsound_app/main.dart';
 import 'package:loudsound_app/services/relay_client.dart';
+import 'package:loudsound_app/services/update_checker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -111,6 +113,12 @@ void main() {
         isFalse,
       );
     });
+    test('UpdateCheckerService.isNewerVersion compares semver tags', () {
+      expect(UpdateCheckerService.isNewerVersion('v1.0.3', '1.0.2'), isTrue);
+      expect(UpdateCheckerService.isNewerVersion('v1.0.2', '1.0.2'), isFalse);
+      expect(UpdateCheckerService.isNewerVersion('v1.1.0', '1.0.9'), isTrue);
+      expect(UpdateCheckerService.isNewerVersion('1.0.1', '1.0.2'), isFalse);
+    });
   });
 
   testWidgets('LobbyScreen renders Join Party and Mobile Host buttons',
@@ -120,6 +128,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('LoudSound'), findsOneWidget);
+    expect(find.byIcon(Icons.settings_rounded), findsOneWidget);
     expect(find.text('Join Party (Listen Together)'), findsOneWidget);
     expect(find.text('Host on This Phone (No PC Needed)'), findsOneWidget);
   });
