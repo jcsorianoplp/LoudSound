@@ -49,4 +49,5 @@ flutter {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    compileOnly("io.github.webrtc-sdk:android:125.6422.03")
 }
