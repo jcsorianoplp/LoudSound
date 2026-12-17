@@ -104,6 +104,14 @@ class _PartyScreenState extends State<PartyScreen> {
                 ],
               ),
               actions: [
+                if (widget.isMobileHost)
+                  IconButton(
+                    tooltip: 'Reconnect Spotify',
+                    icon: const Icon(Icons.link_rounded),
+                    onPressed: _controller.connectingSpotify
+                        ? null
+                        : () => _controller.connectSpotify(forceReconnect: true),
+                  ),
                 if (!widget.isMobileHost) ...[
                   IconButton(
                     tooltip: _controller.isMuted ? 'Unmute' : 'Mute',
@@ -124,19 +132,39 @@ class _PartyScreenState extends State<PartyScreen> {
             ),
             body: Column(
               children: [
-                if (_startupError != null || _controller.statusError != null)
+                if (_startupError != null ||
+                    _controller.statusError != null ||
+                    _controller.spotifyError != null ||
+                    _controller.captureError != null)
                   Container(
                     width: double.infinity,
                     color: cs.error.withValues(alpha: 0.18),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
-                    child: Text(
-                      _startupError ?? _controller.statusError ?? '',
-                      style: TextStyle(color: cs.error, fontSize: 13),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _startupError ??
+                                _controller.spotifyError ??
+                                _controller.captureError ??
+                                _controller.statusError ??
+                                '',
+                            style: TextStyle(color: cs.error, fontSize: 13),
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close, size: 18, color: cs.error),
+                          onPressed: () {
+                            setState(() => _startupError = null);
+                            _controller.clearHostErrors();
+                          },
+                        ),
+                      ],
                     ),
                   ),
                 _buildLiveAudioBanner(cs),
-                if (widget.isMobileHost) _buildCaptureMeter(cs),
+                if (widget.isMobileHost) _buildMobileHostControls(cs),
+                if (widget.isMobileHost) _buildCaptureMeter(cs, playback),
                 _buildNowPlayingCard(cs, nowPlaying, playback),
                 const TabBar(
                   tabs: [
@@ -195,9 +223,88 @@ class _PartyScreenState extends State<PartyScreen> {
     );
   }
 
-  Widget _buildCaptureMeter(ColorScheme cs) {
+  Widget _buildMobileHostControls(ColorScheme cs) {
+    final spotifyOk = _controller.spotifyConnected;
+    final captureOk = _controller.audioLive;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: spotifyOk
+                ? OutlinedButton.icon(
+                    onPressed: _controller.connectingSpotify
+                        ? null
+                        : () =>
+                            _controller.connectSpotify(forceReconnect: true),
+                    icon: Icon(Icons.check_circle_rounded,
+                        size: 18, color: cs.primary),
+                    label: const Text(
+                      'Spotify Linked',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                : FilledButton.icon(
+                    onPressed: _controller.connectingSpotify
+                        ? null
+                        : () => _controller.connectSpotify(),
+                    icon: _controller.connectingSpotify
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(
+                      _controller.connectingSpotify
+                          ? 'Connecting...'
+                          : 'Connect Spotify',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: captureOk
+                ? OutlinedButton.icon(
+                    onPressed: _controller.stopAudioCapture,
+                    icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                    label: const Text(
+                      'Stop Capture',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                : FilledButton.icon(
+                    onPressed: _controller.startingCapture
+                        ? null
+                        : _controller.startAudioCapture,
+                    icon: _controller.startingCapture
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.graphic_eq_rounded, size: 18),
+                    label: Text(
+                      _controller.startingCapture
+                          ? 'Starting...'
+                          : 'Start Capture',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCaptureMeter(ColorScheme cs, PlaybackState playback) {
     final normalized =
         ((_controller.captureLevelDb + 60.0) / 60.0).clamp(0.0, 1.0);
+    final showSilentHint = _controller.audioLive &&
+        playback.isPlaying &&
+        _controller.captureLevelDb <= -58.0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
       child: Container(
@@ -232,6 +339,13 @@ class _PartyScreenState extends State<PartyScreen> {
                 color: normalized > 0.08 ? cs.primary : Colors.amber,
               ),
             ),
+            if (showSilentHint) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Capture is silent (-60 dB). Make sure Spotify is playing and volume is up (some phones restrict Spotify internal capture).',
+                style: TextStyle(fontSize: 11, color: Colors.amber),
+              ),
+            ],
           ],
         ),
       ),

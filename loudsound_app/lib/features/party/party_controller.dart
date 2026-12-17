@@ -70,6 +70,12 @@ class PartyController extends ChangeNotifier {
   int _searchReqCounter = 0;
   String _activeSearchReqId = '';
 
+  bool _spotifyConnected = false;
+  bool _connectingSpotify = false;
+  bool _startingCapture = false;
+  String? _spotifyError;
+  String? _captureError;
+
   Timer? _hostPollTimer;
   Timer? _progressTickTimer;
   String? _lastKnownHostPeerId;
@@ -78,6 +84,11 @@ class PartyController extends ChangeNotifier {
   RoomSnapshot get room => _room;
   bool get relayConnected => _relayConnected;
   String? get statusError => _statusError;
+  bool get spotifyConnected => _spotifyConnected;
+  bool get connectingSpotify => _connectingSpotify;
+  bool get startingCapture => _startingCapture;
+  String? get spotifyError => _spotifyError;
+  String? get captureError => _captureError;
   String get audioLabel => isMobileHost
       ? (_mobileBroadcaster.isCapturing
           ? 'BROADCASTING · Stereo Opus'
@@ -102,14 +113,7 @@ class PartyController extends ChangeNotifier {
   Future<void> start() async {
     _room = RoomSnapshot.empty(roomCode.toUpperCase());
 
-    if (isMobileHost) {
-      _spotifyMobile = SpotifyMobileClient(clientId: spotifyClientId);
-      final hasSession = await _spotifyMobile!.hasStoredSession();
-      if (!hasSession) {
-        await _spotifyMobile!.signInWithPkce();
-      }
-      await _mobileBroadcaster.startCapture();
-    } else {
+    if (!isMobileHost) {
       await _nativeBridge.configureMusicAudioRouting();
       await _nativeBridge.startPlaybackService(
         title: 'LoudSound · ${roomCode.toUpperCase()}',
@@ -134,11 +138,90 @@ class PartyController extends ChangeNotifier {
     });
 
     if (isMobileHost) {
-      _hostPollTimer = Timer.periodic(
-        const Duration(milliseconds: 1800),
-        (_) => _pollMobileHostSpotify(),
-      );
+      _spotifyMobile = SpotifyMobileClient(clientId: spotifyClientId);
+      final hasSession = await _spotifyMobile!.hasStoredSession();
+      _spotifyConnected = hasSession;
+      if (hasSession) {
+        _startHostPolling();
+      }
+      notifyListeners();
     }
+  }
+
+  void _startHostPolling() {
+    _hostPollTimer?.cancel();
+    _hostPollTimer = Timer.periodic(
+      const Duration(milliseconds: 1800),
+      (_) => _pollMobileHostSpotify(),
+    );
+  }
+
+  Future<void> connectSpotify({bool forceReconnect = false}) async {
+    if (!isMobileHost || _connectingSpotify) return;
+    final spotify = _spotifyMobile ?? SpotifyMobileClient(clientId: spotifyClientId);
+    _spotifyMobile = spotify;
+    _connectingSpotify = true;
+    _spotifyError = null;
+    notifyListeners();
+
+    try {
+      if (forceReconnect) {
+        await spotify.clearSession();
+        _spotifyConnected = false;
+      }
+      await spotify.signInWithPkce();
+      if (_disposed) return;
+      _spotifyConnected = true;
+      _spotifyError = null;
+      _startHostPolling();
+    } catch (e) {
+      if (_disposed) return;
+      _spotifyError = e.toString().replaceFirst('Bad state: ', '');
+    } finally {
+      if (!_disposed) {
+        _connectingSpotify = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> startAudioCapture() async {
+    if (!isMobileHost || _startingCapture) return;
+    _startingCapture = true;
+    _captureError = null;
+    notifyListeners();
+
+    try {
+      await _mobileBroadcaster.startCapture();
+      if (_disposed) return;
+      _captureError = null;
+      for (final listener in _room.listeners) {
+        await _mobileBroadcaster.handleOfferRequest(listener.peerId);
+      }
+    } catch (e) {
+      if (_disposed) return;
+      _captureError = e.toString().replaceFirst('Bad state: ', '');
+    } finally {
+      if (!_disposed) {
+        _startingCapture = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> stopAudioCapture() async {
+    if (!isMobileHost) return;
+    await _mobileBroadcaster.stopCapture();
+    _captureLevelDb = -60.0;
+    _mobileAudioStatus = 'offline';
+    notifyListeners();
+  }
+
+  void clearHostErrors() {
+    _spotifyError = null;
+    _captureError = null;
+    _statusError = null;
+    notifyListeners();
   }
 
   void _handleRelayStatus(bool connected, String? error) {
@@ -425,6 +508,7 @@ class PartyController extends ChangeNotifier {
   }
 
   Future<void> _cleanupAsync() async {
+    await _spotifyMobile?.cancelPendingAuth();
     await _listenerAudio.close();
     await _mobileBroadcaster.stopCapture();
     await _nativeBridge.stopPlaybackService();

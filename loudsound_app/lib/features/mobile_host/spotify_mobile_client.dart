@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:http/http.dart' as http;
 import 'package:loudsound_app/core/config/app_config.dart';
 import 'package:loudsound_app/core/protocol/models.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// End-of-track auto-advance detector with debounce (mirrors PC Host behavior).
 class AutoAdvanceGuard {
@@ -78,6 +81,65 @@ class SpotifyMobileClient {
   String? _refreshToken;
   int _expiresAtMs = 0;
   String? _cachedDeviceId;
+  HttpServer? _activeAuthServer;
+
+  Future<void> cancelPendingAuth() async {
+    final server = _activeAuthServer;
+    _activeAuthServer = null;
+    if (server != null) {
+      try {
+        await server.close(force: true);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> clearSession() async {
+    await cancelPendingAuth();
+    _accessToken = null;
+    _refreshToken = null;
+    _expiresAtMs = 0;
+    _cachedDeviceId = null;
+    await _storage.delete(key: _kAccess);
+    await _storage.delete(key: _kRefresh);
+    await _storage.delete(key: _kExpiresAt);
+  }
+
+  @visibleForTesting
+  static String formatSpotifyError(
+    int statusCode,
+    String body, {
+    required String context,
+  }) {
+    String? detail;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map) {
+        final err = decoded['error'];
+        if (err is Map && err['message'] is String) {
+          detail = err['message'] as String;
+        } else if (decoded['error_description'] is String) {
+          detail = decoded['error_description'] as String;
+        } else if (err is String) {
+          detail = err;
+        }
+      }
+    } catch (_) {
+      // Ignore non-JSON bodies
+    }
+
+    final base = detail != null && detail.trim().isNotEmpty
+        ? '$context ($statusCode): ${detail.trim()}'
+        : '$context ($statusCode)';
+
+    if (statusCode == 403) {
+      return '$base. Make sure your Spotify account email is added under Settings > User Management in Spotify Developer Dashboard (and that you have Spotify Premium for playback control).';
+    }
+    if (statusCode == 400 &&
+        (body.contains('redirect_uri') || body.contains('INVALID_CLIENT'))) {
+      return '$base. Make sure ${AppBuildConfig.spotifyLoopbackRedirectUri} is added to Redirect URIs in Spotify Developer Dashboard.';
+    }
+    return base;
+  }
 
   Future<bool> hasStoredSession() async {
     _accessToken ??= await _storage.read(key: _kAccess);
@@ -92,33 +154,80 @@ class SpotifyMobileClient {
       throw StateError('Spotify Client ID is required for Mobile Host Mode.');
     }
 
+    await cancelPendingAuth();
+
     final verifier = _randomUrlSafeString(64);
     final challenge = base64UrlEncode(sha256.convert(utf8.encode(verifier)).bytes)
         .replaceAll('=', '');
     final state = _randomUrlSafeString(16);
 
-    final authUri = Uri.https('accounts.spotify.com', '/authorize', {
-      'client_id': clientId.trim(),
-      'response_type': 'code',
-      'redirect_uri': AppBuildConfig.spotifyMobileRedirectUri,
-      'code_challenge_method': 'S256',
-      'code_challenge': challenge,
-      'scope': _scopes,
-      'state': state,
-    });
+    final server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      AppBuildConfig.spotifyLoopbackPort,
+      shared: true,
+    );
+    _activeAuthServer = server;
 
-    final callbackUrl = await FlutterWebAuth2.authenticate(
-      url: authUri.toString(),
-      callbackUrlScheme: AppBuildConfig.spotifyMobileCallbackScheme,
+    final callbackCompleter = Completer<Uri>();
+    final sub = server.listen(
+      (HttpRequest req) async {
+        if (req.uri.path != '/auth/callback') {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.contentType = ContentType.html;
+        req.response.write(_authSuccessHtml());
+        await req.response.close();
+        if (!callbackCompleter.isCompleted) {
+          callbackCompleter.complete(req.uri);
+        }
+      },
+      onError: (Object err) {
+        if (!callbackCompleter.isCompleted) {
+          callbackCompleter.completeError(err);
+        }
+      },
     );
 
-    final parsed = Uri.parse(callbackUrl);
-    if (parsed.queryParameters['state'] != state) {
+    final Uri callbackUri;
+    try {
+      final authUri = Uri.https('accounts.spotify.com', '/authorize', {
+        'client_id': clientId.trim(),
+        'response_type': 'code',
+        'redirect_uri': AppBuildConfig.spotifyLoopbackRedirectUri,
+        'code_challenge_method': 'S256',
+        'code_challenge': challenge,
+        'scope': _scopes,
+        'state': state,
+        'show_dialog': 'true',
+      });
+
+      final launched = await launchUrl(
+        authUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        throw StateError('Could not open browser for Spotify login.');
+      }
+
+      callbackUri = await callbackCompleter.future.timeout(
+        const Duration(minutes: 3),
+        onTimeout: () =>
+            throw StateError('Spotify login timed out. Please try again.'),
+      );
+    } finally {
+      await sub.cancel();
+      await cancelPendingAuth();
+    }
+
+    if (callbackUri.queryParameters['state'] != state) {
       throw StateError('Spotify auth state mismatch.');
     }
-    final code = parsed.queryParameters['code'];
+    final code = callbackUri.queryParameters['code'];
     if (code == null || code.isEmpty) {
-      final err = parsed.queryParameters['error'] ?? 'cancelled';
+      final err = callbackUri.queryParameters['error'] ?? 'cancelled';
       throw StateError('Spotify authorization failed: $err');
     }
 
@@ -128,14 +237,20 @@ class SpotifyMobileClient {
       body: {
         'grant_type': 'authorization_code',
         'code': code,
-        'redirect_uri': AppBuildConfig.spotifyMobileRedirectUri,
+        'redirect_uri': AppBuildConfig.spotifyLoopbackRedirectUri,
         'client_id': clientId.trim(),
         'code_verifier': verifier,
       },
     );
 
     if (tokenResp.statusCode != 200) {
-      throw StateError('Spotify token exchange failed (${tokenResp.statusCode}).');
+      throw StateError(
+        formatSpotifyError(
+          tokenResp.statusCode,
+          tokenResp.body,
+          context: 'Spotify token exchange failed',
+        ),
+      );
     }
 
     final data = jsonDecode(tokenResp.body) as Map<String, dynamic>;
@@ -144,6 +259,34 @@ class SpotifyMobileClient {
       refreshToken: data['refresh_token'] as String,
       expiresInSeconds: (data['expires_in'] as num?)?.toInt() ?? 3600,
     );
+  }
+
+  String _authSuccessHtml() {
+    return '''<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LoudSound Connected</title>
+  <style>
+    body { margin:0; font-family: system-ui, sans-serif; background:#0b0e11; color:#fff; display:flex; min-height:100vh; align-items:center; justify-content:center; text-align:center; padding:24px; }
+    .card { background:#141920; border-radius:18px; padding:28px 22px; max-width:360px; width:100%; }
+    h1 { margin:0 0 10px; font-size:22px; }
+    p { margin:0 0 22px; color:#b3bac5; font-size:14px; line-height:1.45; }
+    a.btn { display:inline-block; background:#1ed760; color:#04140a; font-weight:700; text-decoration:none; padding:14px 22px; border-radius:14px; font-size:15px; }
+  </style>
+  <script>
+    window.onload = function() { window.location.href = "${AppBuildConfig.spotifyDoneDeepLink}"; };
+  </script>
+</head>
+<body>
+  <div class="card">
+    <h1>Spotify Connected!</h1>
+    <p>You can return to LoudSound now.</p>
+    <a class="btn" href="${AppBuildConfig.spotifyDoneDeepLink}">Return to LoudSound</a>
+  </div>
+</body>
+</html>''';
   }
 
   Future<void> _saveTokens({
@@ -164,8 +307,8 @@ class SpotifyMobileClient {
     if (_accessToken == null || _refreshToken == null) {
       await hasStoredSession();
     }
-    if (_refreshToken == null) {
-      await signInWithPkce();
+    if (_refreshToken == null || _refreshToken!.isEmpty) {
+      throw StateError('Spotify not connected. Tap Connect Spotify first.');
     }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (forceRefresh || _accessToken == null || nowMs >= _expiresAtMs - 60000) {
@@ -185,8 +328,7 @@ class SpotifyMobileClient {
       },
     );
     if (resp.statusCode != 200) {
-      await signInWithPkce();
-      return;
+      throw StateError('Spotify session expired. Tap Connect Spotify to sign in again.');
     }
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     await _saveTokens(
@@ -262,7 +404,13 @@ class SpotifyMobileClient {
       query: {'q': query, 'type': 'track', 'limit': '10'},
     );
     if (resp.statusCode != 200) {
-      throw StateError('Spotify search failed (${resp.statusCode})');
+      throw StateError(
+        formatSpotifyError(
+          resp.statusCode,
+          resp.body,
+          context: 'Spotify search failed',
+        ),
+      );
     }
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     final items =

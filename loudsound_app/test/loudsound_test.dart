@@ -119,6 +119,24 @@ void main() {
       expect(UpdateCheckerService.isNewerVersion('v1.1.0', '1.0.9'), isTrue);
       expect(UpdateCheckerService.isNewerVersion('1.0.1', '1.0.2'), isFalse);
     });
+
+    test('SpotifyMobileClient.formatSpotifyError surfaces 403 and redirect hints', () {
+      final err403 = SpotifyMobileClient.formatSpotifyError(
+        403,
+        '{"error":{"status":403,"message":"User not registered in the Developer Dashboard"}}',
+        context: 'Spotify search failed',
+      );
+      expect(err403, contains('User not registered'));
+      expect(err403, contains('User Management'));
+
+      final err400 = SpotifyMobileClient.formatSpotifyError(
+        400,
+        '{"error":"invalid_client","error_description":"Invalid redirect_uri"}',
+        context: 'Spotify token exchange failed',
+      );
+      expect(err400, contains('Invalid redirect_uri'));
+      expect(err400, contains('http://127.0.0.1:8765/auth/callback'));
+    });
   });
 
   testWidgets('LobbyScreen renders Join Party and Mobile Host buttons',

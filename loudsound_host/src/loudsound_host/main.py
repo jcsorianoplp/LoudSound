@@ -21,16 +21,25 @@ def _configure_logging() -> None:
     logging.getLogger("aiortc").setLevel(logging.WARNING)
 
 
+def _pause_if_needed() -> None:
+    if getattr(sys, "frozen", False):
+        try:
+            input("\nPress Enter to exit...")
+        except Exception:
+            pass
+
+
 async def _async_main() -> None:
     settings = load_settings()
     if not settings.spotify_client_id or not settings.relay_url:
         print(
-            "\n[LoudSound Host] Missing configuration!\n"
-            "Create a `.env` file in the same folder as LoudSoundHost-Windows.exe with:\n"
+            "\n[LoudSound Host] Missing configuration!\n\n"
+            "Create a `.env` file in the same folder as LoudSoundHost-Windows.exe (or edit .env.example and rename it to .env) with:\n"
             "  SPOTIFY_CLIENT_ID=<your_spotify_client_id>\n"
             "  RELAY_URL=wss://loudsound-relay.<your-subdomain>.workers.dev\n"
             "  ROOM_CODE=KATH77\n"
         )
+        _pause_if_needed()
         sys.exit(1)
 
     auth = SpotifyPkceAuth(
@@ -63,6 +72,10 @@ def run() -> None:
         asyncio.run(_async_main())
     except KeyboardInterrupt:
         print("\n[LoudSound Host] Shutting down. Goodbye!")
+    except Exception as exc:
+        logging.exception("Fatal error during host execution: %s", exc)
+        _pause_if_needed()
+        sys.exit(1)
 
 
 if __name__ == "__main__":

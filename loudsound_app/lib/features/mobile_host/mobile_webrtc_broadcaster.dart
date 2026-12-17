@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:loudsound_app/core/protocol/sdp_utils.dart';
@@ -42,53 +41,35 @@ class MobileWebRtcBroadcaster {
         .toList();
   }
 
-  /// Strict Android 14+ order:
-  /// 1. Request MediaProjection consent
-  /// 2. Start Foreground Service of type `mediaProjection`
-  /// 3. Call getDisplayMedia with internal audio capture enabled
+  /// Strict Android 14+ order with native AudioPlaybackCapture:
+  /// 1. Initialize WebRTC with bypassVoiceProcessing=true (stereo, no AEC/NS)
+  /// 2. Request RECORD_AUDIO + MediaProjection consent, start foreground service & native capturer
+  /// 3. Open WebRTC audio-only stream whose capture buffer is replaced by InternalAudioCapturer
   Future<void> startCapture() async {
     await stopCapture();
 
-    final granted = await Helper.requestCapturePermission();
-    if (!granted) {
-      throw StateError('Android screen/audio capture permission was denied.');
-    }
+    await WebRTC.initialize(options: const {'bypassVoiceProcessing': true});
+    await nativeBridge.startInternalAudioCapture();
 
-    await nativeBridge.startMediaProjectionService();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-
-    final stream = await navigator.mediaDevices.getDisplayMedia({
-      'video': {
-        'mediaSource': 'screen',
-        'width': 160,
-        'height': 90,
-        'frameRate': 1,
-      },
-      'audio': {
-        'echoCancellation': false,
-        'noiseSuppression': false,
-        'autoGainControl': false,
-        'channelCount': 2,
-        'sampleRate': 48000,
-      },
-    });
-
-    // Discard video tracks immediately so we consume zero video bandwidth on mobile data.
-    // Remove before stopping so flutter_webrtc's native track map still has the track ID.
-    for (final vTrack in List<MediaStreamTrack>.from(stream.getVideoTracks())) {
-      vTrack.enabled = false;
-      try {
-        await stream.removeTrack(vTrack);
-      } catch (_) {}
-      try {
-        await vTrack.stop();
-      } catch (_) {}
+    final MediaStream stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        'video': false,
+        'audio': {
+          'echoCancellation': false,
+          'noiseSuppression': false,
+          'autoGainControl': false,
+        },
+      });
+    } catch (e) {
+      await nativeBridge.stopInternalAudioCapture();
+      rethrow;
     }
 
     final audioTracks = stream.getAudioTracks();
     if (audioTracks.isEmpty) {
       await stream.dispose();
-      await nativeBridge.stopMediaProjectionService();
+      await nativeBridge.stopInternalAudioCapture();
       _audioStatus = 'capture_blocked';
       onCaptureMeter(-60.0, _audioStatus);
       throw StateError(
@@ -99,7 +80,7 @@ class MobileWebRtcBroadcaster {
     _captureStream = stream;
     _audioTrack = audioTracks.first;
     _audioStatus = 'streaming';
-    onCaptureMeter(-24.0, _audioStatus);
+    onCaptureMeter(-60.0, _audioStatus);
     _startStatsPolling();
   }
 
@@ -188,23 +169,11 @@ class MobileWebRtcBroadcaster {
 
   void _startStatsPolling() {
     _statsTimer?.cancel();
-    _statsTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
-      if (_peers.isEmpty) return;
-      final pc = _peers.values.first;
-      try {
-        final reports = await pc.getStats();
-        for (final report in reports) {
-          if (report.type == 'media-source' &&
-              report.values['kind'] == 'audio' &&
-              report.values['audioLevel'] != null) {
-            final level = (report.values['audioLevel'] as num).toDouble();
-            final db = 20.0 * (log(max(level, 0.001)) / ln10);
-            _lastLevelDb = db.clamp(-60.0, 0.0);
-            onCaptureMeter(_lastLevelDb, _audioStatus);
-            return;
-          }
-        }
-      } catch (_) {}
+    _statsTimer = Timer.periodic(const Duration(milliseconds: 400), (_) async {
+      if (_audioTrack == null) return;
+      final level = await nativeBridge.getInternalAudioLevelDb();
+      _lastLevelDb = level.db.clamp(-60.0, 0.0);
+      onCaptureMeter(_lastLevelDb, _audioStatus);
     });
   }
 
@@ -241,7 +210,7 @@ class MobileWebRtcBroadcaster {
       } catch (_) {}
     }
 
-    await nativeBridge.stopMediaProjectionService();
+    await nativeBridge.stopInternalAudioCapture();
     _audioStatus = 'offline';
     _lastLevelDb = -60.0;
     onCaptureMeter(_lastLevelDb, _audioStatus);
